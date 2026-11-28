@@ -206,6 +206,7 @@ pnpm run web
 
 - `peerDependencies` 只声明**下界**（`@deepseek-ai/cordis: ^4.0.2`，`@deepseek-ai/dsh-tools: >=0.1.5-rc.2`，无上界），以便跟随 Harness 的快速迭代：Harness 的插件兼容性判定用运行时版本比对这些范围。
 - `@deepseek-ai/dsh-mcp-client` 与 `@deepseek-ai/dsh-skill-filesystem` 作为 `dependencies` 对齐至 `>=0.2.1-rc.2 <0.3.0`（兼容 `0.2.2-rc.1`），并对齐 `@deepseek-ai/schemastery: ~3.18.5`。
+- `engines.dsh` 声明为 `>=0.2.0 <0.3.0`；当前版本已补充暗色模式对比度修复及 MCP 行内编辑与全宽交互布局优化，并在 DSH Web UI 实测无控制台报错。
 - 工具目录的核心工具名单同样是版本相关数据，见上文“名单维护”。
 
 ## 发布

@@ -70,12 +70,13 @@ export function SkillSection({ t, useManager, request }) {
   return <section className="dsh-ext dsh-skill-manager">
     <header className="dsh-ext-heading"><div><h2>{t('navSkill')}</h2><p>{t('skillIntro')}</p></div>
       <div className="dsh-ext-heading-actions"><button type="button" disabled={busy || !state.revision} onClick={() => setForm('source')}>{t('add')}</button>
-        <button type="button" disabled={busy || sources.length === 0} onClick={() => setForm('skill')}>{t('newSkill')}</button>
+        <button className="dsh-ext-btn-primary" type="button" disabled={busy || sources.length === 0} onClick={() => setForm('skill')}>{t('newSkill')}</button>
         <button type="button" disabled={busy} onClick={() => request('list', {}, { refreshSlashCatalog: true })}>{t('refresh')}</button></div></header>
     <PageState state={state} t={t} />
     <div className="dsh-skill-stats">
       {Object.entries(counts).map(([key, value]) => <div key={key}><strong>{value}</strong><span>{t(`stat_${key}`)}</span></div>)}
     </div>
+    <div className="dsh-skill-toolbar">
     <label className="dsh-skill-search"><span className="dsh-visually-hidden">{t('search')}</span>
       <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('searchPlaceholder')} /></label>
     <div className="dsh-skill-filters">
@@ -88,6 +89,7 @@ export function SkillSection({ t, useManager, request }) {
         <option value="all">{t('filterAllStatuses')}</option><option value="available">{t('stat_automatic')}</option>
         <option value="manual">{t('stat_manual')}</option><option value="disabled">{t('disabled')}</option>
         <option value="invalid">{t('stat_invalid')}</option><option value="shadowed">{t('skillStatusShadowed')}</option></select></label>
+    </div>
     </div>
     {form === 'source' && <AddForm kind="skill" t={t} busy={busy} onCancel={() => setForm('')} onSave={async args => {
       if (await request('add-skill', args)) setForm('')
@@ -140,16 +142,19 @@ export function McpSection({ t, useManager, request }) {
     <PageState state={state} t={t} />
     <section className="dsh-ext-card">
       <header><h3>{t('mcp')} <span className="dsh-ext-count">{rows.length}</span></h3>
-        <button type="button" disabled={busy || !state.revision} onClick={() => setForm('new')}>{t('addMcp')}</button></header>
+        <button className="dsh-ext-btn-primary" type="button" disabled={busy || !state.revision} onClick={() => setForm('new')}>{t('addMcp')}</button></header>
       {rows.length === 0 && <div className="dsh-ext-empty"><strong>{t('emptyMcp')}</strong><p>{t('emptyMcpHint')}</p></div>}
-      <ul>{rows.map(row => <li key={row.id}><div className="dsh-ext-details"><strong>{row.id}</strong><code>{row.location}</code><McpRuntime row={row} t={t} />
-        {form === row.id && <McpForm row={row} t={t} busy={busy} onCancel={() => setForm('')} onSave={async args => {
-          if (await request('update-mcp', args)) setForm('')
-        }} />}</div>
+      <ul>{rows.map(row => <li key={row.id}><div className="dsh-ext-details"><strong>{row.id}</strong><code>{row.location}</code><McpRuntime row={row} t={t} /></div>
+
+
+
         <div className="dsh-ext-row-actions"><button type="button" disabled={busy} onClick={() => setForm(form === row.id ? '' : row.id)}>{t('edit')}</button>
           <button type="button" role="switch" aria-checked={row.enabled} aria-label={`${t(row.enabled ? 'disable' : 'enable')} ${row.id}`} disabled={busy}
             onClick={() => request('enable', { id: row.id, enabled: !row.enabled })}>{t(row.enabled ? 'disable' : 'enable')}</button>
-          <button className="dsh-ext-danger" type="button" disabled={busy} onClick={() => setConfirming(row.id)}>{t('delete')}</button></div></li>)}</ul>
+          <button className="dsh-ext-danger" type="button" disabled={busy} onClick={() => setConfirming(row.id)}>{t('delete')}</button></div>
+        {form === row.id && <McpForm row={row} t={t} busy={busy} onCancel={() => setForm('')} onSave={async args => {
+          if (await request('update-mcp', args)) setForm('')
+        }} />}</li>)}</ul>
       {form === 'new' && <McpForm t={t} busy={busy} onCancel={() => setForm('')} onSave={async args => {
         if (await request('add-mcp', args)) setForm('')
       }} />}
@@ -274,7 +279,7 @@ function SkillEditForm({ skill, t, busy, onSave, onCancel }) {
     <div className="dsh-skill-create-flags"><span>{t('invocation')}</span>
       <label><input type="checkbox" name="modelInvocable" defaultChecked={skill.modelInvocable} /> {t('modelInvocable')}</label>
       <label><input type="checkbox" name="userInvocable" defaultChecked={skill.userInvocable} /> {t('userInvocable')}</label></div>
-    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button type="submit">{t(busy ? 'saving' : 'saveChanges')}</button></div>
+    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button className="dsh-ext-btn-primary" type="submit">{t(busy ? 'saving' : 'saveChanges')}</button></div>
   </fieldset></form>
 }
 
@@ -289,7 +294,7 @@ function SkillGroupEditor({ skill, groups, t, busy, request }) {
   }}><label>{t('customGroup')}<input list={suggestions} value={group} maxLength={64} disabled={busy || !skill.valid}
     onChange={event => setGroup(event.target.value)} placeholder={t('groupPlaceholder')} /></label>
     <datalist id={suggestions}>{groups.map(name => <option key={name} value={name} />)}</datalist>
-    <button type="submit" disabled={busy || !skill.valid || group.trim() === currentGroup}>{t('saveGroup')}</button></form>
+    <button className="dsh-ext-btn-primary" type="submit" disabled={busy || !skill.valid || group.trim() === currentGroup}>{t('saveGroup')}</button></form>
 }
 
 function McpRuntime({ row, t }) {
@@ -326,7 +331,7 @@ function NewSkillForm({ sources, t, busy, onSave, onCancel }) {
     <div className="dsh-skill-create-flags"><span>{t('invocation')}</span>
       <label><input type="checkbox" name="modelInvocable" defaultChecked /> {t('modelInvocable')}</label>
       <label><input type="checkbox" name="userInvocable" defaultChecked /> {t('userInvocable')}</label></div>
-    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button type="submit">{t(busy ? 'saving' : 'create')}</button></div>
+    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button className="dsh-ext-btn-primary" type="submit">{t(busy ? 'saving' : 'create')}</button></div>
   </fieldset></form>
 }
 
@@ -337,7 +342,7 @@ function SkillSourceForm({ source, t, busy, onSave, onCancel }) {
     void onSave({ id: source.id, directory: new FormData(event.currentTarget).get('directory') })
   }}><fieldset disabled={busy}><label className="dsh-ext-span" htmlFor={`${prefix}-directory`}>{t('directory')}
     <input id={`${prefix}-directory`} name="directory" required autoComplete="off" defaultValue={source.location} /></label>
-    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button type="submit">{t(busy ? 'saving' : 'saveChanges')}</button></div>
+    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button className="dsh-ext-btn-primary" type="submit">{t(busy ? 'saving' : 'saveChanges')}</button></div>
   </fieldset></form>
 }
 
@@ -377,7 +382,7 @@ function McpForm({ row, t, busy, onSave, onCancel }) {
       <p className="dsh-mcp-slider-hint">{t('reconnectIntervalDesc')}</p>
     </div>
     <p>{t('secret')}</p>
-    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button type="submit">{t(busy ? 'saving' : row ? 'saveChanges' : 'save')}</button></div>
+    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button className="dsh-ext-btn-primary" type="submit">{t(busy ? 'saving' : row ? 'saveChanges' : 'save')}</button></div>
   </fieldset></form>
 }
 
@@ -419,7 +424,7 @@ function AddForm({ kind, t, busy, onSave, onCancel }) {
       </div>
       <p>{t('secret')}</p>
     </>}
-    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button type="submit">{t(busy ? 'saving' : 'save')}</button></div>
+    <div className="dsh-ext-actions"><button type="button" onClick={onCancel}>{t('cancel')}</button><button className="dsh-ext-btn-primary" type="submit">{t(busy ? 'saving' : 'save')}</button></div>
   </fieldset></form>
 }
 
@@ -469,11 +474,12 @@ export function CatalogSection({ t, useManager, request }) {
 
     <div className="dsh-skill-stats">
       <div><strong>{summary.total}</strong><span>{t('stat_catalogTotal')}</span></div>
-      <div><strong style={{ color: 'var(--dsw-alias-brand-primary, #3182ce)' }}>{summary.enabled}</strong><span>{t('stat_catalogEnabled')}</span></div>
-      <div><strong style={{ color: summary.disabled > 0 ? '#e05252' : 'inherit' }}>{summary.disabled}</strong><span>{t('stat_catalogDisabled')}</span></div>
+      <div><strong style={{ color: 'var(--dsw-alias-state-business-primary, #4176e6)' }}>{summary.enabled}</strong><span>{t('stat_catalogEnabled')}</span></div>
+      <div><strong style={{ color: summary.disabled > 0 ? 'var(--dsw-alias-state-error-primary, #f25a5a)' : 'inherit' }}>{summary.disabled}</strong><span>{t('stat_catalogDisabled')}</span></div>
       <div><strong>{summary.pluginCount}</strong><span>{t('stat_catalogPlugins')}</span></div>
     </div>
 
+    <div className="dsh-skill-toolbar dsh-skill-toolbar-inline">
     <label className="dsh-skill-search">
       <span className="dsh-visually-hidden">{t('search')}</span>
       <input
@@ -485,12 +491,13 @@ export function CatalogSection({ t, useManager, request }) {
     </label>
 
     <div className="dsh-skill-filters" style={{ gridTemplateColumns: '1fr' }}>
-      <label>{t('filterPlugin')}<select value={pluginFilter} onChange={event => setPluginFilter(event.target.value)}>
+      <label><span className="dsh-visually-hidden">{t('filterPlugin')}</span><select value={pluginFilter} onChange={event => setPluginFilter(event.target.value)}>
         <option value="all">{t('filterAllPlugins')}</option>
         {groups.map(g => <option key={g.id} value={g.id}>{g.name} ({g.total})</option>)}
       </select></label>
     </div>
 
+    </div>
     {visibleGroups.length === 0 ? (
       <div className="dsh-ext-card dsh-ext-empty">
         <strong>{t('noCatalogResults')}</strong>
