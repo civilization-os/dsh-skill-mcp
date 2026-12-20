@@ -37,7 +37,13 @@ const schemas = {
 /** Return redacted configuration and observed global tool availability. */
 export async function describeExtensions(store, ctx, options = {}) {
   const rows = await store.read()
-  const toolNames = ctx.tools ? ctx.tools.schemas().map(tool => tool.name) : []
+  let toolList = []
+  try {
+    if (ctx.tools) {
+      toolList = typeof ctx.tools.schemas === 'function' ? ctx.tools.schemas() : ctx.tools.getAll()
+    }
+  } catch {}
+  const toolNames = toolList.map(tool => tool.name)
   const inventory = await inspectSkills(rows)
   const catalogConfig = await store.readCatalog(options.staticCatalog)
   const catalog = buildToolCatalog(ctx, catalogConfig)

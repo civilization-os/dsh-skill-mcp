@@ -125,10 +125,16 @@ export async function apply(ctx, config) {
   }, (args, exec) => store.remove(args.id, exec?.signal))
   register('extensions_inspect', 'Inspect actual Skill catalog and visible MCP tool names for the caller. Zero tools does not establish connection failure. Does not start a separate connection probe.', {
     cwd: string,
-  }, async (args, exec) => ({
-    skills: await ctx.skills.snapshot({ cwd: args.cwd, scope: exec?.agent, signal: exec?.signal }),
-    mcpTools: ctx.tools.schemas(exec?.agent).map(tool => tool.name).filter(name => name.startsWith('mcp__')),
-  }))
+  }, async (args, exec) => {
+    let tools = []
+    try {
+      tools = typeof ctx.tools.schemas === 'function' ? ctx.tools.schemas(exec?.agent) : ctx.tools.getAll(exec?.agent)
+    } catch {}
+    return {
+      skills: await ctx.skills.snapshot({ cwd: args.cwd, scope: exec?.agent, signal: exec?.signal }),
+      mcpTools: tools.map(tool => tool.name).filter(name => name.startsWith('mcp__')),
+    }
+  })
 
   register('extensions_catalog_list', 'List all detected tools, plugin groups, and their enabled status under skill-catalog takeover.', {}, async () => {
     await refreshCatalogCache()

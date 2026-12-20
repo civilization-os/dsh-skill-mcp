@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Tools, { defineTool } from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Skills from '@deepseek-ai/dsh-skill'
 import * as manager from '../src/index.js'
@@ -89,6 +90,7 @@ test('plugin guard intercepts disabled tools and allows enabled tools', async t 
   const { path } = await fixture(t)
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
+  ctx.provide('sessionProjections', { register: () => () => {} })
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
   await ctx.plugin(Skills)
@@ -115,7 +117,8 @@ test('plugin guard intercepts disabled tools and allows enabled tools', async t 
 
   // 验证 guardReason / checkGuards 会返回拒绝理由
   const checkGuard = (ctx.tools.checkGuards || ctx.tools.guardReason).bind(ctx.tools)
-  const reason = checkGuard({ name: 'demo_tool', arguments: {} })
+  const denial = checkGuard({ name: 'demo_tool', arguments: {} })
+  const reason = typeof denial === 'string' ? denial : denial?.reason
   assert.match(reason, /Skill Catalog/)
   assert.match(reason, /已被禁用/)
 
@@ -128,9 +131,11 @@ test('web RPC endpoints support catalog-set-tool and catalog-set-group', async t
   const { store } = await fixture(t)
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
+  ctx.provide('sessionProjections', { register: () => () => {} })
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
   await ctx.plugin(Skills)
+  ctx.tools.setRoot?.(new NativeToolRegistry('test'))
 
   ctx.tools.register(defineTool({
     name: 'session_create_autotask',

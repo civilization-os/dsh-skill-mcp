@@ -105,9 +105,18 @@ export function classifyTool(toolName) {
  * @param {import('@deepseek-ai/cordis').Context} ctx
  * @param {{ disabledTools?: string[] }} catalogConfig
  */
+function readToolDefinitions(ctx, scope) {
+  if (!ctx?.tools) return []
+  try {
+    if (typeof ctx.tools.schemas === 'function') return ctx.tools.schemas(scope)
+    if (typeof ctx.tools.getAll === 'function') return ctx.tools.getAll(scope)
+  } catch {}
+  return []
+}
+
 export function buildToolCatalog(ctx, catalogConfig = {}) {
   const disabledSet = new Set(catalogConfig.disabledTools || [])
-  const schemas = ctx.tools ? ctx.tools.schemas() : []
+  const schemas = readToolDefinitions(ctx)
 
   const tools = schemas.map(schema => {
     const classification = classifyTool(schema.name)

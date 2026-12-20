@@ -11,6 +11,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 import { Context } from '@deepseek-ai/cordis'
 import Tools from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Skills from '@deepseek-ai/dsh-skill'
 import * as FilesystemSkills from '@deepseek-ai/dsh-skill-filesystem'
@@ -19,21 +20,34 @@ import * as SseMcpClient from '../src/mcp-sse.js'
 import { ExtensionStore } from '../src/store.js'
 
 function ensureExecutor(ctx) {
-  try {
-    ctx.tools.setExecutor({
-      execute: async (call) => {
-        const t = ctx.tools.get(call.name);
-        if (!t) return { callId: call.callId, name: call.name, isError: true, error: { message: 'Tool not found' } };
-        try {
-          const val = await t.execute(call.arguments, { signal: call.signal || AbortSignal.timeout(5000), agent: call.agent });
-          const content = t.output?.render ? t.output.render(call.arguments, val) : [{ type: 'text', text: JSON.stringify(val) }];
-          return { callId: call.callId, name: call.name, isError: false, value: val, content };
-        } catch (err) {
-          return { callId: call.callId, name: call.name, isError: true, error: err };
+  ctx.provide('sessionProjections', { register: () => () => {} })
+  return async () => {
+    if (typeof ctx.tools?.setRoot === 'function' && NativeToolRegistry) {
+      ctx.tools.setRoot(new NativeToolRegistry('test'))
+    } else if (typeof ctx.tools?.setExecutor === 'function') {
+      ctx.tools.setExecutor({
+        execute: async (call) => {
+          const t = ctx.tools.get(call.name);
+          if (!t) return { callId: call.callId, name: call.name, isError: true, error: { message: 'Tool not found' } };
+          try {
+            const val = await t.execute(call.arguments, { signal: call.signal || AbortSignal.timeout(5000), agent: call.agent });
+            const content = t.output?.render ? t.output.render(call.arguments, val) : [{ type: 'text', text: JSON.stringify(val) }];
+            return { callId: call.callId, name: call.name, isError: false, value: val, content };
+          } catch (err) {
+            return { callId: call.callId, name: call.name, isError: true, error: err };
+          }
         }
-      }
-    });
-  } catch {}
+      });
+    }
+  }
+}
+
+async function runToolCall(ctx, callId, name, args, signal = new AbortController().signal) {
+  const res = await ctx.tools.execute({
+    calls: [{ type: 'tool-call', id: callId, name, arguments: args }],
+    signal,
+  })
+  return res.results?.[0]?.result ?? res
 }
 
 async function fixture(t) {
@@ -188,13 +202,14 @@ test('real Cordis tool dispatch persists configuration and unregisters on dispos
   const { directory, path } = await fixture(t)
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
+  const setupRoot = ensureExecutor(ctx)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
   await ctx.plugin(Skills)
-  ensureExecutor(ctx)
+  await setupRoot()
   const fiber = ctx.plugin(manager, { patchPath: path })
   await fiber
-  const call = (name, args) => ctx.tools.execute({ callId: name, name, arguments: args, signal: new AbortController().signal })
+  const call = (name, args) => runToolCall(ctx, name, name, args)
   const added = await call('extensions_add_skill', { id: 'notes', directory })
   assert.equal(added.isError, false, JSON.stringify(added))
   const listed = await call('extensions_list', {})
@@ -203,7 +218,7 @@ test('real Cordis tool dispatch persists configuration and unregisters on dispos
   const invalid = await call('extensions_set_enabled', { id: 'notes', enabled: 'yes' })
   assert.equal(invalid.isError, true)
   await fiber.dispose()
-  assert.equal(ctx.tools.schemas().some(tool => tool.name.startsWith('extensions_')), false)
+  assert.equal(ctx.tools.getAll().some(tool => tool.name.startsWith('extensions_')), false)
 })
 
 test('a saved skill source loads through the real filesystem provider and inspection tool', async t => {
@@ -216,13 +231,14 @@ test('a saved skill source loads through the real filesystem provider and inspec
   const [row] = await store.read()
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
+  const setupRoot = ensureExecutor(ctx)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
   await ctx.plugin(Skills)
-  ensureExecutor(ctx)
+  await setupRoot()
   await ctx.plugin(FilesystemSkills, { ...row.config, watch: false })
   await ctx.plugin(manager, { patchPath: path })
-  const result = await ctx.tools.execute({ callId: 'inspect', name: 'extensions_inspect', arguments: { cwd: directory }, signal: new AbortController().signal })
+  const result = await runToolCall(ctx, 'inspect', 'extensions_inspect', { cwd: directory })
   assert.equal(result.isError, false, JSON.stringify(result))
   assert.equal(result.value.skills.complete, true)
   assert.equal(result.value.skills.skills[0].name, 'demo-skill')
@@ -255,17 +271,18 @@ test('saved HTTP MCP configuration discovers tools and removes them on unload', 
   await store.addMcp('probe', { transport: 'streamable-http', url: `http://127.0.0.1:${server.address().port}/mcp`, reconnect: { enabled: false } })
   await store.setEnabled('probe', true)
   const [row] = await store.read()
+  const setupRoot = ensureExecutor(ctx)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
-  ensureExecutor(ctx)
+  await setupRoot()
   const fiber = ctx.plugin(McpClient, row.config)
   await fiber
-  assert.equal(ctx.tools.schemas().some(tool => tool.name === 'mcp__probe__ping'), true)
-  const result = await ctx.tools.execute({ callId: 'ping', name: 'mcp__probe__ping', arguments: {}, signal: AbortSignal.timeout(5000) })
+  assert.equal(ctx.tools.getAll().some(tool => tool.name === 'mcp__probe__ping'), true)
+  const result = await runToolCall(ctx, 'ping', 'mcp__probe__ping', {}, AbortSignal.timeout(5000))
   assert.equal(result.isError, false, JSON.stringify(result))
   assert.match(JSON.stringify(result.content), /pong/)
   await fiber.dispose()
-  assert.equal(ctx.tools.schemas().some(tool => tool.name === 'mcp__probe__ping'), false)
+  assert.equal(ctx.tools.getAll().some(tool => tool.name === 'mcp__probe__ping'), false)
 })
 
 test('saved legacy SSE MCP configuration discovers tools and removes them on unload', { timeout: 15000 }, async t => {
@@ -315,17 +332,18 @@ test('saved legacy SSE MCP configuration discovers tools and removes them on unl
   const [row] = await store.read()
   assert.equal(row.name, '@civilization/deepseek-harness-skill-mcp/mcp-sse')
   row.config.failOnStartupError = true
+  const setupRoot = ensureExecutor(ctx)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
-  ensureExecutor(ctx)
+  await setupRoot()
   const fiber = ctx.plugin(SseMcpClient, row.config)
   await fiber
-  assert.equal(ctx.tools.schemas().some(tool => tool.name === 'mcp__legacy__ping'), true)
-  const result = await ctx.tools.execute({ callId: 'ping', name: 'mcp__legacy__ping', arguments: {}, signal: AbortSignal.timeout(5000) })
+  assert.equal(ctx.tools.getAll().some(tool => tool.name === 'mcp__legacy__ping'), true)
+  const result = await runToolCall(ctx, 'ping', 'mcp__legacy__ping', {}, AbortSignal.timeout(5000))
   assert.equal(result.isError, false, JSON.stringify(result))
   assert.match(JSON.stringify(result.content), /pong/)
   await fiber.dispose()
-  assert.equal(ctx.tools.schemas().some(tool => tool.name === 'mcp__legacy__ping'), false)
+  assert.equal(ctx.tools.getAll().some(tool => tool.name === 'mcp__legacy__ping'), false)
 })
 
 test('an unavailable HTTP MCP server does not reject plugin startup', { timeout: 15000 }, async t => {
@@ -344,10 +362,11 @@ test('an unavailable HTTP MCP server does not reject plugin startup', { timeout:
   const [row] = await store.read()
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
+  const setupRoot = ensureExecutor(ctx)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
-  ensureExecutor(ctx)
+  await setupRoot()
   const fiber = ctx.plugin(McpClient, row.config)
   await assert.doesNotReject(async () => { await fiber })
-  assert.equal(ctx.tools.schemas().some(tool => tool.name.startsWith('mcp__offline__')), false)
+  assert.equal(ctx.tools.getAll().some(tool => tool.name.startsWith('mcp__offline__')), false)
 })
