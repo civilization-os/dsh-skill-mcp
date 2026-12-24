@@ -9,10 +9,10 @@ importers:
   .:
     dependencies:
       '@deepseek-ai/dsh-mcp-client':
-        specifier: '>=0.3.0-0 <0.4.0'
+        specifier: '>=0.3.0-0 <0.5.0-0'
         version: 0.3.0-rc.4(f23ce690d9549506fdd1a1fd25a4ab2e)
       '@deepseek-ai/dsh-skill-filesystem':
-        specifier: '>=0.3.0-0 <0.4.0'
+        specifier: '>=0.3.0-0 <0.5.0-0'
         version: 0.3.0-rc.4(484458739b97cf94006e744263ebd852)
       '@deepseek-ai/schemastery':
         specifier: ^3.20.1
