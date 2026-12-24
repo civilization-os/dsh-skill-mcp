@@ -1,6 +1,6 @@
 {
   "name": "@civilization/deepseek-harness-skill-mcp",
-  "version": "0.3.7",
+  "version": "0.4.0",
   "description": "管理外部 Skill 技能路径与 MCP 服务连接，赋予模型外部工具调用能力。",
   "license": "Apache-2.0",
   "repository": {
@@ -56,19 +56,19 @@
   },
   "engines": {
     "node": ">=22.19.0",
-    "dsh": ">=0.3.0-0 <0.4.0"
+    "dsh": ">=0.3.0-0 <0.5.0-0"
   },
   "packageManager": "pnpm@10.33.0",
   "dependencies": {
-    "@deepseek-ai/dsh-mcp-client": ">=0.3.0-0 <0.4.0",
-    "@deepseek-ai/dsh-skill-filesystem": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/dsh-mcp-client": ">=0.3.0-0 <0.5.0-0",
+    "@deepseek-ai/dsh-skill-filesystem": ">=0.3.0-0 <0.5.0-0",
     "@deepseek-ai/schemastery": "^3.20.1",
     "@modelcontextprotocol/sdk": "1.29.0",
     "yaml": "^2.9.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.0 <5.0.0-0",
-    "@deepseek-ai/dsh-tools": ">=0.3.0-0 <0.4.0"
+    "@deepseek-ai/dsh-tools": ">=0.3.0-0 <0.5.0-0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.2.1",

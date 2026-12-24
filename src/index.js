@@ -57,7 +57,7 @@ export async function apply(ctx, config) {
   // Monotonic guard: 单调拒绝被 skill-catalog 禁用的工具执行
   ctx.tools.guard(exec => {
     if (cachedDisabled.has(exec.name)) {
-      return `【Skill Catalog】工具 "${exec.name}" 当前已被禁用。请在设置页面的“工具管理”或配置项中启用后再调用。`
+      return `【Skill Catalog】工具 "${exec.name}" 当前已被禁用。请在配置项 skill-catalog.disabledTools 或通过 extensions_catalog_set 启用后再调用。`
     }
   })
 

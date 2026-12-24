@@ -94,13 +94,8 @@ Skill 页面支持：
 - **核心工具保护**：Harness 自带的核心工具（`read`、`write`、`edit`、`bash`、`glob`、`grep`、`str_replace_editor`、`job_*`、`skill`、`todo_write`、`web_search` 等）一律标记为受保护，开关禁用；PTC 核心传输通道（`run_code`）与内部 catalog 控制工具同样受保护。因此本面板的启停只作用于插件与 MCP 工具，不会让 Agent 失去读写文件或执行命令的基本能力。
 - **名单维护**：核心工具名单随 Harness 版本变化（当前对齐 0.2.0-rc.2 的 `dsh-tool-*`/`dsh-schedule` 包）。若 Harness 新增或改名了自带工具，需同步 `src/catalog.js` 的 `builtinToolNames`，否则新工具会被当成插件工具并允许禁用。
 
-### 3. Web 界面操作
-设置中心的“**工具接管**”页面提供：
-- 总工具数、已启用、已禁用和插件/服务统计面板；
-- 实时搜索工具名称、描述与插件前缀；
-- 按插件分组筛选与分组折叠卡片；
-- 每个工具独立的现代化开关（Switch Toggle）；
-- 插件级别的“全选启用”与“全部禁用”快捷操作。
+### 3. 管理方式
+“工具管理” UI 标签页已从 Web 界面移除，面板当前仅保留 **Skills** 与 **MCP** 两个核心管理视图。`skill-catalog` 仍保留在配置文件（`cordis.patch.yml`）与 Agent 工具（`extensions_catalog_list` / `extensions_catalog_set`）中，可按需继续使用。
 
 ## MCP 管理
 
