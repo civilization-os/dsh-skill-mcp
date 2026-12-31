@@ -2,7 +2,7 @@
 import Schema from '@deepseek-ai/schemastery'
 import { revisionOf } from './store.js'
 import { createSkill, deleteSkill, inspectSkills, setSkillGroup, setSkillInvocation, updateSkill } from './skills.js'
-import { buildToolCatalog } from './catalog.js'
+import { buildToolCatalog, readToolDefinitions } from './catalog.js'
 
 const text = Schema.string().required()
 const schemas = {
@@ -37,12 +37,7 @@ const schemas = {
 /** Return redacted configuration and observed global tool availability. */
 export async function describeExtensions(store, ctx, options = {}) {
   const rows = await store.read()
-  let toolList = []
-  try {
-    if (ctx.tools) {
-      toolList = typeof ctx.tools.schemas === 'function' ? ctx.tools.schemas() : ctx.tools.getAll()
-    }
-  } catch {}
+  const toolList = readToolDefinitions(ctx)
   const toolNames = toolList.map(tool => tool.name)
   const inventory = await inspectSkills(rows)
   const catalogConfig = await store.readCatalog(options.staticCatalog)

@@ -1022,11 +1022,19 @@ function McpForm({ row, t, busy, onSave, onCancel }) {
   const initial = row?.configuration ?? { transport: 'stdio', command: '', args: [], cwd: '', url: '', reconnectInterval: 7 }
   const [transport, setTransport] = useState(initial.transport)
   const [reconnectInterval, setReconnectInterval] = useState(initial.reconnectInterval ?? 7)
+  const transportRefs = useRef([])
   const transports = [
     { id: 'stdio', label: t('stdio') },
     { id: 'streamable-http', label: t('http') },
     { id: 'sse', label: t('sse') },
   ]
+  const onTransportKeyDown = (event, index) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    event.preventDefault()
+    const next = (index + (event.key === 'ArrowRight' ? 1 : -1) + transports.length) % transports.length
+    setTransport(transports[next].id)
+    transportRefs.current[next]?.focus()
+  }
 
   return <form className={row ? 'dsh-ext-inline-form' : 'dsh-ext-panel-form'} onSubmit={event => {
     event.preventDefault()
@@ -1049,13 +1057,16 @@ function McpForm({ row, t, busy, onSave, onCancel }) {
       <div className="dsh-ext-span dsh-ext-field">
         <span className="dsh-ext-field-label">{t('transport')}</span>
         <div className="dsh-ext-transport-switch" role="radiogroup" aria-label={t('transport')}>
-          {transports.map(item => <button
+          {transports.map((item, index) => <button
             key={item.id}
+            ref={el => { transportRefs.current[index] = el }}
             type="button"
             role="radio"
             aria-checked={transport === item.id}
+            tabIndex={transport === item.id ? 0 : -1}
             className={transport === item.id ? 'is-active' : undefined}
             onClick={() => setTransport(item.id)}
+            onKeyDown={event => onTransportKeyDown(event, index)}
           >{item.label}</button>)}
         </div>
       </div>
@@ -1075,7 +1086,7 @@ function McpForm({ row, t, busy, onSave, onCancel }) {
         </label>
       </> : <label className="dsh-ext-span" htmlFor={`${prefix}-url`}>
         <span>{t('url')}</span>
-        <input id={`${prefix}-url`} name="url" required autoComplete="off" defaultValue={initial.url} placeholder={t('urlPlaceholder')} className="is-mono" />
+        <input id={`${prefix}-url`} type="url" name="url" required autoComplete="off" defaultValue={initial.url} placeholder={t('urlPlaceholder')} className="is-mono" />
       </label>}
 
       <div className="dsh-ext-span dsh-ext-slider-card">
@@ -1112,23 +1123,39 @@ function McpForm({ row, t, busy, onSave, onCancel }) {
   </form>
 }
 
+function isOutsideDialog(event, element) {
+  const rect = element.getBoundingClientRect()
+  return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom
+}
+
 function ConfirmDialog({ title, message, t, busy, onConfirm, onCancel }) {
   const dialog = useRef(null)
   const cancel = useRef(null)
+  const pressedOutside = useRef(false)
   const titleId = useId()
   const messageId = useId()
   useEffect(() => {
-    dialog.current.showModal()
-    cancel.current.focus()
-    return () => { if (dialog.current?.open) dialog.current.close() }
+    const node = dialog.current
+    if (!node) return
+    if (!node.open) node.showModal()
+    cancel.current?.focus()
+    return () => { if (node.open) node.close() }
   }, [])
   return <dialog
     ref={dialog}
     className="dsh-confirm"
+    closedby={busy ? 'none' : 'any'}
     aria-labelledby={titleId}
     aria-describedby={messageId}
     onCancel={event => { event.preventDefault(); if (!busy) onCancel() }}
-    onMouseDown={event => { if (event.target === event.currentTarget && !busy) onCancel() }}
+    onPointerDown={event => {
+      pressedOutside.current = !busy && event.currentTarget === dialog.current && isOutsideDialog(event, event.currentTarget)
+    }}
+    onPointerUp={event => {
+      const outside = pressedOutside.current
+      pressedOutside.current = false
+      if (outside && !busy && isOutsideDialog(event, event.currentTarget)) onCancel()
+    }}
   >
     <div className="dsh-confirm-icon" aria-hidden="true"><Icons.alert /></div>
     <div className="dsh-confirm-copy">
@@ -1136,7 +1163,7 @@ function ConfirmDialog({ title, message, t, busy, onConfirm, onCancel }) {
       <p id={messageId}>{message}</p>
     </div>
     <div className="dsh-confirm-actions">
-      <button ref={cancel} type="button" disabled={busy} onClick={onCancel}>{t('cancel')}</button>
+      <button ref={cancel} type="button" autoFocus disabled={busy} onClick={onCancel}>{t('cancel')}</button>
       <button className="dsh-confirm-delete" type="button" disabled={busy} onClick={() => void onConfirm()}>{t(busy ? 'deleting' : 'confirmDelete')}</button>
     </div>
   </dialog>

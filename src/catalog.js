@@ -1,22 +1,45 @@
 /** Plugin tool discovery, classification, and execution takeover management. */
 
 /**
- * Tool names shipped by the Harness runtime itself, verified against the
- * `dsh-tool-*`/`dsh-schedule` packages of DSH 0.2.0-rc.2. Core tools are listed,
- * grouped as `Builtin`, and protected from execution takeover, so a stale entry
- * here is a correctness bug rather than cosmetics: unknown core tools would be
- * labelled as plugins and become disableable. Refresh this set when a Harness
- * release adds or renames a bundled tool.
+ * Tool names shipped by the Harness runtime itself, verified against
+ * `docs/tool-catalog.md` of DSH 0.4.1-alpha.1 (while retaining 0.3.x names for
+ * backward compatibility). Core tools are listed, grouped as `Builtin`, and
+ * protected from execution takeover, so a stale entry here is a correctness bug
+ * rather than cosmetics: unknown core tools would be labelled as plugins and
+ * become disableable. Refresh this set when a Harness release adds or renames a
+ * bundled tool.
  */
 const builtinToolNames = new Set([
-  'ask_user_question', 'bash', 'pwsh', 'read', 'read_image', 'write', 'edit', 'str_replace_editor',
-  'glob', 'grep', 'present', 'skill', 'todo_write',
+  // Interaction, planning, deliverables, todo
+  'ask_user_question', 'exit_plan_mode', 'present', 'todo_write',
+  // Filesystem & search
+  'read', 'read_image', 'write', 'edit', 'apply_patch', 'str_replace_editor', 'glob', 'grep',
+  // Shell & background jobs
+  'bash', 'pwsh', 'job_list', 'job_output', 'job_kill',
+  // Skills, workspace, goals, web
+  'skill', 'load_workspace_dependencies',
   'create_goal', 'get_goal', 'update_goal',
-  'job_list', 'job_output', 'job_kill',
-  'subagent', 'subagent_fork', 'list_agents', 'list_subagent_models', 'send_message', 'interrupt_agent',
-  'web_fetch', 'web_search', 'load_workspace_dependencies', 'ralph', 'workflow',
-  'schedule_create', 'schedule_delete', 'schedule_list', 'schedule_update',
-  'cordis_inspect_list', 'cordis_inspect_query',
+  'web_fetch', 'web_search',
+  // Subagents & agent team
+  'subagent', 'subagent_fork', 'subagent_oar',
+  'list_agents', 'list_subagent_models', 'send_message', 'interrupt_agent', 'wait_agent',
+  'team_task_create', 'team_task_list', 'team_task_get', 'team_task_update',
+  // Schedule (0.4.x + 0.3.x legacy names)
+  'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
+  'schedule_delete', 'schedule_update',
+  // Cordis, plugins, execution hosts, MCP resources
+  'cordis_inspect', 'cordis_inspect_list', 'cordis_inspect_query',
+  'plugin_manager', 'plugin_market', 'list_host', 'change_host',
+  'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource',
+  // Computer use, document, LSP, session query/control, terminal, worktree
+  'cua', 'cua_run_code',
+  'document_render', 'document_convert', 'document_recalculate',
+  'lsp',
+  'list_workspace', 'list_session', 'session_send_message',
+  'session_search', 'session_trace', 'session_event_search', 'session_event_trace', 'session_event_read',
+  'terminal_open', 'terminal_send', 'terminal_read', 'terminal_signal', 'terminal_close', 'terminal_list',
+  'user_terminal_list', 'user_terminal_read',
+  'enter_worktree', 'exit_worktree',
 ])
 
 /**
@@ -55,6 +78,22 @@ export function classifyTool(toolName) {
     return {
       id: 'dsh-playwright',
       name: '浏览器自动化 (dsh-playwright)',
+      isPlugin: true,
+    }
+  }
+
+  if (toolName.startsWith('stagehand_')) {
+    return {
+      id: 'dsh-browser-use',
+      name: '浏览器操作 (dsh-browser-use)',
+      isPlugin: true,
+    }
+  }
+
+  if (toolName.startsWith('im_')) {
+    return {
+      id: 'dsh-im',
+      name: 'IM 渠道 (dsh-im)',
       isPlugin: true,
     }
   }
@@ -101,19 +140,55 @@ export function classifyTool(toolName) {
 }
 
 /**
- * Describe all registered tools and aggregate them by category/plugin.
+ * Read visible tool definitions across DSH 0.2.x (`schemas`), 0.3.x/0.4.x
+ * native roots (`getAll`), and 0.4.x PTC scopes where `getAll(agent)` exposes
+ * only `run_code` while global/scoped registrations remain readable through
+ * the unscoped host root and `getRegistration(name, scope)`.
  * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {{ disabledTools?: string[] }} catalogConfig
+ * @param {unknown} [scope]
  */
-function readToolDefinitions(ctx, scope) {
+export function readToolDefinitions(ctx, scope) {
   if (!ctx?.tools) return []
   try {
     if (typeof ctx.tools.schemas === 'function') return ctx.tools.schemas(scope)
-    if (typeof ctx.tools.getAll === 'function') return ctx.tools.getAll(scope)
+    if (typeof ctx.tools.getAll === 'function') {
+      const scoped = ctx.tools.getAll(scope)
+      // In DSH 0.4.x PTC mode (default Agent Mode), an Agent scope's root
+      // returns only `run_code`. Fall back to the unscoped host view and
+      // reconcile against `getRegistration(name, scope)` so restrictions stay respected.
+      if (scope !== undefined && (scoped.length === 0 || scoped.every(tool => tool.name === 'run_code'))) {
+        try {
+          const hostTools = ctx.tools.getAll()
+          if (hostTools.length > 0 && !hostTools.every(tool => tool.name === 'run_code')) {
+            if (typeof ctx.tools.getRegistration === 'function') {
+              const resolved = []
+              for (const tool of hostTools) {
+                try {
+                  const visible = ctx.tools.getRegistration(tool.name, scope)
+                  if (visible !== undefined) resolved.push(visible)
+                } catch {
+                  // Ignore ambiguous/inaccessible candidate in scoped probe.
+                }
+              }
+              return resolved
+            }
+            return hostTools
+          }
+        } catch {
+          // Host root unavailable; keep scoped result.
+        }
+      }
+      return scoped
+    }
   } catch {}
   return []
 }
 
+/**
+ * Describe all registered tools and aggregate them by category/plugin.
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {{ disabledTools?: string[] }} catalogConfig
+ */
 export function buildToolCatalog(ctx, catalogConfig = {}) {
   const disabledSet = new Set(catalogConfig.disabledTools || [])
   const schemas = readToolDefinitions(ctx)

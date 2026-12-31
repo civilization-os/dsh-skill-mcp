@@ -2,7 +2,7 @@
 
 为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Web 界面提供 Skill 路径和 MCP 服务器管理。
 
-安装后，“设置”中会出现 **Skill 管理** 和 **MCP 管理** 两个页面，同时向 Agent 注册 `extensions_*` 管理工具。插件使用 Harness 自带的 Skill filesystem provider 与 MCP client，并为旧版 HTTP+SSE 服务提供兼容客户端；配置写入当前 `web` profile 的 `cordis.patch.yml`。
+安装后，侧边栏会出现 **Skill & MCP** 管理入口（包含 **Skills** 与 **MCP** 两个标签页），同时向 Agent 注册 `extensions_*` 管理工具。插件使用 Harness 自带的 Skill filesystem provider 与 MCP client，并为旧版 HTTP+SSE 服务提供兼容客户端；配置默认写入当前激活 profile（通过 `profileContext.patchPath`，或回退至 `web` profile）的 `cordis.patch.yml`。
 
 ## 通过 dsh 安装
 
@@ -92,7 +92,7 @@ Skill 页面支持：
 - **单调守卫拦截 (`ctx.tools.guard`)**：当工具被配置为禁用时，Cordis 单调守卫将在工具调用前拦截并返回友好提示（`【Skill Catalog 接管】工具 "..." 当前已被禁用`），杜绝 Agent 越权或误调用。
 - **瀑布流预检查 (`tools/pre-execute`)**：在调度层提前做出 `deny` 决策。
 - **核心工具保护**：Harness 自带的核心工具（`read`、`write`、`edit`、`bash`、`glob`、`grep`、`str_replace_editor`、`job_*`、`skill`、`todo_write`、`web_search` 等）一律标记为受保护，开关禁用；PTC 核心传输通道（`run_code`）与内部 catalog 控制工具同样受保护。因此本面板的启停只作用于插件与 MCP 工具，不会让 Agent 失去读写文件或执行命令的基本能力。
-- **名单维护**：核心工具名单随 Harness 版本变化（当前对齐 0.2.0-rc.2 的 `dsh-tool-*`/`dsh-schedule` 包）。若 Harness 新增或改名了自带工具，需同步 `src/catalog.js` 的 `builtinToolNames`，否则新工具会被当成插件工具并允许禁用。
+- **名单维护**：核心工具名单随 Harness 版本变化（当前对齐 `0.4.1-alpha.1` 的 `docs/tool-catalog.md`，并保留 `0.3.x` 兼容名称）。若 Harness 新增或改名了自带工具，需同步 `src/catalog.js` 的 `builtinToolNames`，否则新工具会被当成插件工具并允许禁用。
 
 ### 3. 管理方式
 “工具管理” UI 标签页已从 Web 界面移除，面板当前仅保留 **Skills** 与 **MCP** 两个核心管理视图。`skill-catalog` 仍保留在配置文件（`cordis.patch.yml`）与 Agent 工具（`extensions_catalog_list` / `extensions_catalog_set`）中，可按需继续使用。
@@ -191,17 +191,18 @@ pnpm run web
 
 ## 验证
 
-自动测试覆盖配置持久化、Skill 多路径、编辑和删除、单技能内容编辑与删除、用户分组、并发 revision、Skill 创建与调用权限、MCP 工具发现和卸载、轮询状态、中英文词典一致性，以及 DSH `webServer` 前缀路由、OPTIONS 预检和 RPC 信封协议桥接。测试不需要模型 API key。
+自动测试覆盖配置持久化、Skill 多路径、编辑和删除、单技能内容编辑与删除、用户分组、并发 revision、Skill 创建与调用权限、MCP 工具发现和卸载、轮询状态、中英文词典一致性、PTC 作用域下的工具检查、`profileContext.patchPath` 自动解析、`connection` 与 `webServer` 单一路由挂载防冲突，以及独立 HTTP/OPTIONS/RPC 信封桥接。测试不需要模型 API key。
 
-浏览器端 `/` 候选缓存失效兼容逻辑会使用公开的 `connection/reset` 客户端事件；服务端通过注入 `webServer` 与 `connection` 双重挂载 `/extensions` 路由并由 Cordis effect 托管生命周期，防止动态请求掉入前端静态资源的 405 fallback。自动测试验证 Host/RPC、HTTP 桥接和浏览器 bundle 构建，但没有在本仓库内启动完整 Harness Web 做端到端菜单点击验证。外部文件改动仍依赖 filesystem provider 先完成 watcher 失效，必要时可在变更后点击管理页“刷新”。
+浏览器端 `/` 候选缓存失效兼容逻辑会使用公开的 `connection/reset` 客户端事件；服务端在 `connection` 与 `webServer` 就绪后仅通过 `connection.rpc.handle('/extensions', ...)` 注册单一前缀路由（由宿主统一执行 `auth: 'required'` 与 `PeerScope` 校验并托管 Cordis effect 生命周期），避免在 DSH 0.4.x 中与 `webServer.register` 触发重复前缀路由冲突。自动测试验证 Host/RPC、真实 `dsh-mcp-client` / `dsh-skill-filesystem` / `dsh-tools` 集成和浏览器 bundle 构建，但没有在本仓库内启动完整 Harness Web/Desktop 做端到端浏览器界面点击验证。外部文件改动仍依赖 filesystem provider 先完成 watcher 失效，必要时可在变更后点击管理页“刷新”。
 
 ## Harness / Cordis 版本兼容
 
-当前版本在 DeepSeek Harness **0.2.2-rc.1** 及 Cordis **4.0.5** 上验证：`pnpm test`（35 项全部通过）与 `pnpm run build` 通过，并逐项核对了所用公开接口——`tools.register/get/schemas/guard`、`tools/pre-execute` 的 `deny` 决策、`skills.register/snapshot`、`webServer.register(kind: 'prefix')`、服务端 `connection.rpc.handle` 与浏览器端 `connection.rpc.call`、`settings.section` 槽位、`locale.register/bind`、`connection/reset` 事件、客户端 bundle 的 `window.__ModuleLoader__.load({ id, factory })` 格式。
+当前版本已针对 DeepSeek Harness **0.4.1-alpha.1** 及 Cordis **4.3.1-alpha.1** 完成适配与验证：`pnpm test`（37 项全部通过）与 `pnpm run build` 通过，并逐项核对了所用公开接口——`tools.register/get/getAll/getRegistration/guard`、`tools/pre-execute` 的 `deny` 决策、`skills.register/snapshot`、`profileContext.patchPath`、服务端 `connection.rpc.handle` 与浏览器端 `connection.rpc.call`、`main` 与 `sidebar.panellist` 槽位、`locale.register/bind`、`connection/reset` 事件、客户端 bundle 的 `window.__ModuleLoader__.load({ id, factory })` 格式以及 DSH 0.4.1 的 `ui-theme` 视觉规范（`corner-shape: round`、0.5px 细线边框、`--dsh-frame-top-clearance`、`--dsw-elevation-prominent` / `--dsw-mask-blur`）。
 
-- `peerDependencies` 只声明**下界**（`@deepseek-ai/cordis: ^4.0.2`，`@deepseek-ai/dsh-tools: >=0.1.5-rc.2`，无上界），以便跟随 Harness 的快速迭代：Harness 的插件兼容性判定用运行时版本比对这些范围。
-- `@deepseek-ai/dsh-mcp-client` 与 `@deepseek-ai/dsh-skill-filesystem` 作为 `dependencies` 对齐至 `>=0.2.1-rc.2 <0.3.0`（兼容 `0.2.2-rc.1`），并对齐 `@deepseek-ai/schemastery: ~3.18.5`。
-- `engines.dsh` 声明为 `>=0.2.0 <0.3.0`；当前版本已补充暗色模式对比度修复及 MCP 行内编辑与全宽交互布局优化，并在 DSH Web UI 实测无控制台报错。
+- `engines.dsh` 声明为 `>=0.3.0-0 <0.5.0-0`（DSH 兼容性检查开启 `includePrerelease: true`，可覆盖 `0.3.x`、`0.4.0-rc.*`、`0.4.1-alpha.*` 及后续 `0.4.x`）。
+- `@deepseek-ai/dsh-mcp-client`、`@deepseek-ai/dsh-skill-filesystem` 与 `@deepseek-ai/dsh-tools` 均作为 `peerDependencies` 声明为 `>=0.3.0-0 <0.4.0 || >=0.4.0-0 <0.4.1 || >=0.4.1-0 <0.5.0-0`，`@deepseek-ai/cordis` 声明为 `>=4.0.0 <4.3.1 || >=4.3.1-0 <5.0.0-0`，避免 pnpm 在安装预发布版本时拉入旧的 `0.3.0` 冲突副本。
+- 默认 PTC 模式（Agent Mode）下，`extensions_inspect` 会在作用域 `getAll(agent)` 仅返回 `run_code` 时回退到宿主层 `getAll()` 并通过 `getRegistration(name, agent)` 按作用域权限过滤；若宿主自身也以纯 PTC 根注册表运行（如 headless profile），无法仅从 `ctx.tools.getAll()` 枚举工具清单。
+- 在 DSH 0.4.x 中，Web 已内置 `@deepseek-ai/dsh-mcp-manager` 与 `configEditor` 读写同一份 `cordis.patch.yml`。请避免在 DSH 内置 MCP 面板与本插件中启用同名 `serverName`（否则会触发 `mcp-client` 命名空间冲突），也避免同时在两处并发修改同一配置。
 - 工具目录的核心工具名单同样是版本相关数据，见上文“名单维护”。
 
 ## 发布

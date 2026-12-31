@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { ExtensionStore } from './store.js'
-import { createWebHandler, createWebHttpHandler } from './web.js'
-import { buildToolCatalog } from './catalog.js'
+import { createWebHandler } from './web.js'
+import { buildToolCatalog, readToolDefinitions } from './catalog.js'
 
 export const name = 'extension-manager'
 export const inject = ['tools', 'skills']
@@ -40,7 +40,8 @@ export async function apply(ctx, config) {
   } catch {}
 
   const home = process.env.DSH_HOME || join(homedir(), '.dsh')
-  const store = new ExtensionStore(config?.patchPath || join(home, 'profiles', 'web', 'cordis.patch.yml'))
+  const profilePatchPath = ctx.get?.('profileContext')?.patchPath
+  const store = new ExtensionStore(config?.patchPath || profilePatchPath || join(home, 'profiles', 'web', 'cordis.patch.yml'))
   await store.ensureNonFatalMcpStartup()
 
   const staticCatalog = config?.['skill-catalog'] || {}
@@ -77,17 +78,13 @@ export async function apply(ctx, config) {
   }
 
   const webHandler = createWebHandler(store, ctx, { onCatalogChange, staticCatalog })
-  const httpHandler = createWebHttpHandler(store, ctx, { onCatalogChange, staticCatalog })
 
-  ctx.inject(['connection'], web => {
+  // Register only through Connection RPC once both connection and webServer are
+  // ready. HostConnectionService.rpc.handle() owns the `/extensions` prefix
+  // route on webServer (with auth/PeerScope enforcement); registering a second
+  // prefix route directly on webServer throws a duplicate-route error in DSH 0.4.x.
+  ctx.inject(['connection', 'webServer'], web => {
     web.connection.rpc.handle('/extensions', webHandler)
-  })
-  ctx.inject(['webServer'], hostCtx => {
-    hostCtx.effect(() => hostCtx.webServer.register({
-      kind: 'prefix',
-      path: '/extensions',
-      handler: httpHandler,
-    }), 'extension-manager: /extensions route')
   })
   const register = (name, description, parameters, execute) => ctx.tools.register(defineTool({ name, description, parameters, output, execute }))
 
@@ -126,10 +123,7 @@ export async function apply(ctx, config) {
   register('extensions_inspect', 'Inspect actual Skill catalog and visible MCP tool names for the caller. Zero tools does not establish connection failure. Does not start a separate connection probe.', {
     cwd: string,
   }, async (args, exec) => {
-    let tools = []
-    try {
-      tools = typeof ctx.tools.schemas === 'function' ? ctx.tools.schemas(exec?.agent) : ctx.tools.getAll(exec?.agent)
-    } catch {}
+    const tools = readToolDefinitions(ctx, exec?.agent)
     return {
       skills: await ctx.skills.snapshot({ cwd: args.cwd, scope: exec?.agent, signal: exec?.signal }),
       mcpTools: tools.map(tool => tool.name).filter(name => name.startsWith('mcp__')),

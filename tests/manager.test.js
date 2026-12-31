@@ -203,11 +203,11 @@ test('real Cordis tool dispatch persists configuration and unregisters on dispos
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   const setupRoot = ensureExecutor(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
-  await ctx.plugin(Skills)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
+  await ctx.use(Skills)
   await setupRoot()
-  const fiber = ctx.plugin(manager, { patchPath: path })
+  const fiber = ctx.use(manager, { patchPath: path })
   await fiber
   const call = (name, args) => runToolCall(ctx, name, name, args)
   const added = await call('extensions_add_skill', { id: 'notes', directory })
@@ -232,12 +232,12 @@ test('a saved skill source loads through the real filesystem provider and inspec
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   const setupRoot = ensureExecutor(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
-  await ctx.plugin(Skills)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
+  await ctx.use(Skills)
   await setupRoot()
-  await ctx.plugin(FilesystemSkills, { ...row.config, watch: false })
-  await ctx.plugin(manager, { patchPath: path })
+  await ctx.use(FilesystemSkills, { ...row.config, watch: false })
+  await ctx.use(manager, { patchPath: path })
   const result = await runToolCall(ctx, 'inspect', 'extensions_inspect', { cwd: directory })
   assert.equal(result.isError, false, JSON.stringify(result))
   assert.equal(result.value.skills.complete, true)
@@ -272,10 +272,10 @@ test('saved HTTP MCP configuration discovers tools and removes them on unload', 
   await store.setEnabled('probe', true)
   const [row] = await store.read()
   const setupRoot = ensureExecutor(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
   await setupRoot()
-  const fiber = ctx.plugin(McpClient, row.config)
+  const fiber = ctx.use(McpClient, row.config)
   await fiber
   assert.equal(ctx.tools.getAll().some(tool => tool.name === 'mcp__probe__ping'), true)
   const result = await runToolCall(ctx, 'ping', 'mcp__probe__ping', {}, AbortSignal.timeout(5000))
@@ -333,10 +333,10 @@ test('saved legacy SSE MCP configuration discovers tools and removes them on unl
   assert.equal(row.name, '@civilization/deepseek-harness-skill-mcp/mcp-sse')
   row.config.failOnStartupError = true
   const setupRoot = ensureExecutor(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
   await setupRoot()
-  const fiber = ctx.plugin(SseMcpClient, row.config)
+  const fiber = ctx.use(SseMcpClient, row.config)
   await fiber
   assert.equal(ctx.tools.getAll().some(tool => tool.name === 'mcp__legacy__ping'), true)
   const result = await runToolCall(ctx, 'ping', 'mcp__legacy__ping', {}, AbortSignal.timeout(5000))
@@ -363,10 +363,60 @@ test('an unavailable HTTP MCP server does not reject plugin startup', { timeout:
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   const setupRoot = ensureExecutor(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
   await setupRoot()
-  const fiber = ctx.plugin(McpClient, row.config)
+  const fiber = ctx.use(McpClient, row.config)
   await assert.doesNotReject(async () => { await fiber })
   assert.equal(ctx.tools.getAll().some(tool => tool.name.startsWith('mcp__offline__')), false)
+})
+
+test('manager registers /extensions once through connection RPC without colliding with webServer and resolves profileContext.patchPath', async t => {
+  const { directory, path } = await fixture(t)
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  const setupRoot = ensureExecutor(ctx)
+  ctx.provide('profileContext', { name: 'desktop', dir: directory, patchPath: path })
+
+  // Mirror DSH 0.4.x WebServer: duplicate prefix routes throw, and connection.rpc.handle registers on webServer.
+  const prefixRoutes = new Map()
+  const webServer = {
+    register(route) {
+      if (route.kind === 'prefix') {
+        if (prefixRoutes.has(route.path)) throw new Error(`webserver: duplicate prefix route "${route.path}"`)
+        prefixRoutes.set(route.path, route)
+        return () => prefixRoutes.delete(route.path)
+      }
+      return () => {}
+    },
+  }
+  let rpcHandler
+  const connection = {
+    rpc: {
+      handle(channel, handler) {
+        rpcHandler = handler
+        return webServer.register({ kind: 'prefix', path: channel, handler })
+      },
+    },
+  }
+  ctx.provide('webServer', webServer)
+  ctx.provide('connection', connection)
+
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
+  await ctx.use(Skills)
+  await setupRoot()
+
+  // Omit patchPath in config so manager must pick up profileContext.patchPath.
+  const fiber = ctx.use(manager, {})
+  await assert.doesNotReject(async () => { await fiber })
+  assert.equal(prefixRoutes.has('/extensions'), true)
+  assert.equal(typeof rpcHandler, 'function')
+
+  const added = await runToolCall(ctx, 'add', 'extensions_add_skill', { id: 'profile-notes', directory })
+  assert.equal(added.isError, false, JSON.stringify(added))
+  assert.equal(added.value.patchPath, path)
+  const rpcList = await rpcHandler('list', {})
+  assert.equal(rpcList.ok, true)
+  assert.equal(rpcList.value.sources[0].id, 'profile-notes')
 })

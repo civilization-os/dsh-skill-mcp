@@ -9,7 +9,7 @@ import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Skills from '@deepseek-ai/dsh-skill'
 import * as manager from '../src/index.js'
-import { classifyTool, buildToolCatalog } from '../src/catalog.js'
+import { classifyTool, buildToolCatalog, readToolDefinitions } from '../src/catalog.js'
 import { ExtensionStore } from '../src/store.js'
 import { createWebHandler } from '../src/web.js'
 
@@ -26,27 +26,57 @@ test('classifyTool correctly attributes tool prefixes to their respective plugin
   assert.equal(classifyTool('session_list_autotasks').id, 'dsh-autotask')
   assert.equal(classifyTool('drawio_render').id, 'dsh-drawio')
   assert.equal(classifyTool('browser_navigate').id, 'dsh-playwright')
+  assert.equal(classifyTool('stagehand_act').id, 'dsh-browser-use')
+  assert.equal(classifyTool('im_send').id, 'dsh-im')
   assert.equal(classifyTool('mcp__github__create_issue').id, 'mcp-github')
   assert.equal(classifyTool('workspace_list_files').id, 'dsh-workspace-files')
   assert.equal(classifyTool('process_list').id, 'dsh-process-manager')
   assert.equal(classifyTool('extensions_list').id, 'dsh-skill-mcp')
-  // Names shipped by the Harness runtime belong to the protected Builtin group.
-  assert.equal(classifyTool('read').id, 'builtin')
-  assert.equal(classifyTool('str_replace_editor').id, 'builtin')
-  assert.equal(classifyTool('job_list').id, 'builtin')
-  assert.equal(classifyTool('web_search').id, 'builtin')
-  assert.equal(classifyTool('read').isPlugin, false)
+  // Names shipped by the Harness 0.4.x runtime belong to the protected Builtin group.
+  for (const name of [
+    'read', 'apply_patch', 'str_replace_editor', 'exit_plan_mode',
+    'job_list', 'web_search', 'wait_agent', 'cordis_inspect',
+    'plugin_manager', 'plugin_market', 'cua', 'cua_run_code',
+    'document_render', 'lsp', 'enter_worktree', 'terminal_open',
+    'schedule_edit', 'list_mcp_resources', 'team_task_create',
+  ]) {
+    assert.equal(classifyTool(name).id, 'builtin', `expected ${name} to be builtin`)
+    assert.equal(classifyTool(name).isPlugin, false, `expected ${name} not to be a plugin`)
+  }
+})
+
+test('readToolDefinitions reconciles PTC agent scopes against unscoped host tools and per-scope restrictions', () => {
+  const hostTools = [
+    { name: 'read', description: 'read' },
+    { name: 'mcp__demo__ping', description: 'ping' },
+    { name: 'mcp__demo__blocked', description: 'blocked' },
+  ]
+  const agent = { id: 'ptc-agent' }
+  const ctx = {
+    tools: {
+      getAll: scope => scope === agent ? [{ name: 'run_code', description: 'ptc' }] : hostTools,
+      getRegistration: (name, scope) => {
+        if (scope === agent && name === 'mcp__demo__blocked') return undefined
+        return hostTools.find(tool => tool.name === name)
+      },
+    },
+  }
+  const visible = readToolDefinitions(ctx, agent)
+  assert.deepEqual(visible.map(tool => tool.name), ['read', 'mcp__demo__ping'])
 })
 
 test('buildToolCatalog protects bundled core tools and keeps plugin tools toggleable', () => {
-  const names = ['read', 'write', 'bash', 'str_replace_editor', 'run_code', 'extensions_catalog_set', 'drawio_edit', 'mcp__demo__ping']
-  const ctx = { tools: { schemas: () => names.map(name => ({ name, description: `${name} tool`, parameters: {} })) } }
+  const names = ['read', 'write', 'bash', 'apply_patch', 'exit_plan_mode', 'cua', 'str_replace_editor', 'run_code', 'extensions_catalog_set', 'drawio_edit', 'mcp__demo__ping']
+  const ctx = { tools: { getAll: () => names.map(name => ({ name, description: `${name} tool`, parameters: {} })) } }
 
   const { tools, groups, summary } = buildToolCatalog(ctx, {})
   const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
 
   assert.equal(byName.read.canToggle, false)
   assert.equal(byName.bash.canToggle, false)
+  assert.equal(byName.apply_patch.canToggle, false)
+  assert.equal(byName.exit_plan_mode.canToggle, false)
+  assert.equal(byName.cua.canToggle, false)
   assert.equal(byName.str_replace_editor.canToggle, false)
   assert.equal(byName.read.groupId, 'builtin')
   assert.equal(byName.read.isPlugin, false)
@@ -91,12 +121,12 @@ test('plugin guard intercepts disabled tools and allows enabled tools', async t 
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   ctx.provide('sessionProjections', { register: () => () => {} })
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
-  await ctx.plugin(Skills)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
+  await ctx.use(Skills)
 
   // 预先在配置中指定 skill-catalog 禁用 demo_tool
-  const fiber = ctx.plugin(manager, {
+  const fiber = ctx.use(manager, {
     patchPath: path,
     'skill-catalog': {
       disabledTools: ['demo_tool'],
@@ -132,9 +162,9 @@ test('web RPC endpoints support catalog-set-tool and catalog-set-group', async t
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   ctx.provide('sessionProjections', { register: () => () => {} })
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
-  await ctx.plugin(Skills)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
+  await ctx.use(Skills)
   ctx.tools.setRoot?.(new NativeToolRegistry('test'))
 
   ctx.tools.register(defineTool({
